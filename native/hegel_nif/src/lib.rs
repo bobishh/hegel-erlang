@@ -167,9 +167,14 @@ unsafe fn settings(
         call(ctx, unsafe {
             hegel_c::hegel_settings_set_test_cases(ctx.0, out, test_cases)
         })?;
-        call(ctx, unsafe {
-            hegel_c::hegel_settings_set_seed(ctx.0, out, seed.unwrap_or(0), seed.is_some())
-        })?;
+        // An unspecified seed keeps the profile's, which the engine has
+        // already adjusted from `HEGEL_SEED`; clearing it here made that
+        // variable ineffective for every BEAM property.
+        if let Some(seed) = seed {
+            call(ctx, unsafe {
+                hegel_c::hegel_settings_set_seed(ctx.0, out, seed, true)
+            })?;
+        }
         if let Some(derandomize) = derandomize {
             call(ctx, unsafe {
                 hegel_c::hegel_settings_set_derandomize(ctx.0, out, derandomize)

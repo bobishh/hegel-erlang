@@ -54,3 +54,31 @@ flaky_property() ->
             _ -> ok
         end
     end.
+
+%% Without a `seed` option the engine keeps the profile's seed as
+%% `HEGEL_SEED` adjusted it, so a run is reproducible from the environment.
+%% The engine reads its environment once per VM, so each run is a fresh VM.
+env_seed_reproduces_draws_test() ->
+    First = child_draws("4242"),
+    ?assertEqual(First, child_draws("4242")),
+    ?assertNotEqual(First, child_draws("4243")).
+
+child_draws(Seed) ->
+    Erl = filename:join([code:root_dir(), "bin", "erl"]),
+    Paths = lists:append([["-pa", P] || P <- code:get_path()]),
+    Eval = "S = self(), #{status := passed} = hegel:run(fun(TC) -> "
+           "S ! {draw, hegel:draw(TC, \"x\", hegel_gen:integer(0, 1 bsl 40))} end, "
+           "#{test_cases => 20, database => disabled, derandomize => false}), "
+           "F = fun G(A) -> receive {draw, V} -> G([V | A]) after 0 -> lists:reverse(A) end end, "
+           "io:format(\"~w\", [F([])]), halt().",
+    Port = open_port({spawn_executable, Erl},
+                     [{args, ["-noshell" | Paths] ++ ["-eval", Eval]},
+                      {env, [{"HEGEL_SEED", Seed}]}, exit_status, binary, stderr_to_stdout]),
+    read_port(Port, <<>>).
+
+read_port(Port, Acc) ->
+    receive
+        {Port, {data, Data}} -> read_port(Port, <<Acc/binary, Data/binary>>);
+        {Port, {exit_status, 0}} -> Acc
+    after 60000 -> error(child_timeout)
+    end.
